@@ -1,0 +1,13 @@
+{
+  "name": "xmas-tree",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/inject-runtime.mjs",
+    "dev": "npm run build && wrangler pages dev",
+    "deploy": "npm run build && wrangler pages deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.170.0"
+  }
+}

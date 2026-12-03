@@ -1,0 +1,183 @@
+// 礼物的导出、分享与读取。由 scripts/inject-runtime.mjs 内联进页面末尾，先于树的脚本运行
+(() => {
+  const DB = 'xmas-tree';
+  const PHOTOS = 'photos';
+  const MUSIC = 'music';
+  const TRACK = 'track';
+  const GIFT = 'xmas-gift';
+  const RUNTIME = '<script id="xmas-gift-runtime">';
+  const SHARE_LIMIT = 30 * 1024 * 1024;
+  const online = location.protocol === 'https:' || location.protocol === 'http:';
+  // 页面脚本还没跑，这时的 DOM 就是原始文件，导出文件时以它为底
+  const source = '<!DOCTYPE html>' + document.documentElement.outerHTML;
+
+  const open = () =>
+    new Promise((ok, fail) => {
+      const request = indexedDB.open(DB, 2);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(PHOTOS)) db.createObjectStore(PHOTOS, { keyPath: 'id' });
+        if (!db.objectStoreNames.contains(MUSIC)) db.createObjectStore(MUSIC);
+      };
+      request.onsuccess = () => ok(request.result);
+      request.onerror = () => fail(request.error);
+    });
+  const read = (db, store, pick) =>
+    new Promise((ok, fail) => {
+      const request = pick(db.transaction(store, 'readonly').objectStore(store));
+      request.onsuccess = () => ok(request.result);
+      request.onerror = () => fail(request.error);
+    });
+  const encode = (blob) =>
+    new Promise((ok, fail) => {
+      const reader = new FileReader();
+      reader.onload = () => ok({ type: blob.type, data: reader.result.slice(reader.result.indexOf(',') + 1) });
+      reader.onerror = () => fail(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  const decode = async ({ type, data }) => {
+    const bytes = await (await fetch('data:application/octet-stream;base64,' + data)).arrayBuffer();
+    return new Blob([bytes], { type });
+  };
+
+  let timer = 0;
+  const note = (text, stay = false) => {
+    const tree = document.querySelector('xmas-tree');
+    const toast = tree?.querySelector('[data-toast]');
+    if (!toast) return;
+    toast.textContent = text;
+    tree.dataset.notice = '';
+    clearTimeout(timer);
+    if (!stay) timer = setTimeout(() => delete tree.dataset.notice, 2800);
+  };
+
+  /** 礼物来自文件里内嵌的一份，或者链接上的 ?g= 编号 */
+  async function incoming() {
+    const embedded = document.getElementById(GIFT);
+    if (embedded) return JSON.parse(embedded.textContent);
+    const id = online && new URLSearchParams(location.search).get('g');
+    if (!id) return null;
+    const response = await fetch('/api/share/' + encodeURIComponent(id));
+    if (response.status === 404) {
+      note('这份礼物已经过期了');
+      return null;
+    }
+    if (!response.ok) throw new Error('礼物读取失败 ' + response.status);
+    return response.json();
+  }
+
+  // 第一次打开一份礼物时，先把照片和音乐放进这台浏览器，树再去读；之后的改动归对方自己
+  globalThis.__xmasGiftReady = (async () => {
+    const id = document.getElementById(GIFT) ? null : online && new URLSearchParams(location.search).get('g');
+    try {
+      if (id && localStorage.getItem(GIFT) === id) return;
+    } catch {}
+    const gift = await incoming();
+    if (!gift) return;
+    try {
+      if (localStorage.getItem(GIFT) === gift.id) return;
+    } catch {}
+    const photos = await Promise.all(gift.items.map(async (item) => ({ ...item, blob: await decode(item.blob) })));
+    const music = gift.track && (await decode(gift.track));
+    const db = await open();
+    try {
+      const tx = db.transaction([PHOTOS, MUSIC], 'readwrite');
+      const shelf = tx.objectStore(PHOTOS);
+      shelf.clear();
+      for (const photo of photos) shelf.put(photo);
+      if (music) tx.objectStore(MUSIC).put(music, TRACK);
+      else tx.objectStore(MUSIC).delete(TRACK);
+      await new Promise((ok, fail) => {
+        tx.oncomplete = ok;
+        tx.onerror = tx.onabort = () => fail(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+    try {
+      localStorage.setItem(GIFT, gift.id);
+    } catch {}
+  })().catch((error) => {
+    console.error('礼物没能挂上树', error);
+    note('礼物没能打开，刷新再试一次');
+  });
+
+  /** 把树上的照片、视频、字和音乐打包成礼物；空树返回 null */
+  async function pack() {
+    await globalThis.__xmasGiftReady;
+    const db = await open();
+    let photos, music;
+    try {
+      [photos, music] = await Promise.all([read(db, PHOTOS, (s) => s.getAll()), read(db, MUSIC, (s) => s.get(TRACK))]);
+    } finally {
+      db.close();
+    }
+    if (!photos.length && !music) return null;
+    const items = await Promise.all(
+      photos.map(async ({ id, kind, caption, added, blob }) => ({ id, kind: kind ?? 'photo', caption, added, blob: await encode(blob) })),
+    );
+    return { items, track: music ? await encode(music) : null };
+  }
+
+  async function exportFile() {
+    note('正在打包这棵树', true);
+    const gift = await pack();
+    if (!gift) return note('先挂上照片再导出');
+    gift.id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+    const json = JSON.stringify(gift).replace(/</g, '\\u003c');
+    const base = source.replace(/<script type="application\/json" id="xmas-gift">[^<]*<\/script>/, '');
+    const at = base.indexOf(RUNTIME);
+    const html = base.slice(0, at) + '<script type="application/json" id="' + GIFT + '">' + json + '<\/script>' + base.slice(at);
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'merry-christmas-' + new Date().getFullYear() + '-礼物.html';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    note('已导出，发给对方直接打开就能看到');
+  }
+
+  async function shareLink() {
+    note('正在上传这棵树', true);
+    const gift = await pack();
+    if (!gift) return note('先挂上照片再分享');
+    const body = JSON.stringify(gift);
+    if (body.length > SHARE_LIMIT) return note('照片和视频太大了，去掉几个再分享');
+    const response = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    if (response.status === 413) return note('照片和视频太大了，去掉几个再分享');
+    if (!response.ok) throw new Error('上传失败 ' + response.status);
+    const { id } = await response.json();
+    const url = location.origin + '/?g=' + id;
+    try {
+      await navigator.clipboard.writeText(url);
+      note('链接已复制，30 天内有效，发给对方就能看到');
+    } catch {
+      // 上传太久，浏览器不再允许静默写剪贴板；微信里也常常没有剪贴板权限，交给对方手动复制
+      note('链接 30 天内有效', false);
+      prompt('复制这个链接发给对方', url);
+    }
+  }
+
+  let busy = false;
+  const run = (task) => async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await task();
+    } catch (error) {
+      console.error(error);
+      note('没成功，再试一次');
+    } finally {
+      busy = false;
+    }
+  };
+  const actions = { export: run(exportFile), share: run(shareLink) };
+
+  // 本地双击打开时没有服务器，收起分享链接
+  if (!online) document.querySelector('[data-action="share"]')?.remove();
+
+  document.addEventListener('click', (event) => {
+    const button = event.target instanceof Element && event.target.closest('[data-action="export"], [data-action="share"]');
+    if (button) actions[button.dataset.action]();
+  });
+})();

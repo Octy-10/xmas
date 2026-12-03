@@ -1,0 +1,57 @@
+# 圣诞树
+
+一棵会发光的粒子圣诞树。挂上你的照片和视频，换上你的音乐，点一下树顶的星星洒下金粉，再把整棵树分享给别人
+
+在线体验：https://xmas.heyoct.com
+
+## 功能
+
+- WebGL 粒子光雕树，散开成一朵定格的烟花，拖动旋转、滚轮或双指缩放
+- 照片和视频挂成拍立得卡片，卡片下面可以写一行字
+- 默认是八音盒编配的公有领域圣诞曲，现场合成；也能换成自己的音乐
+- 手势操作：握拳聚合、张开散开、捏住拿起照片（摄像头画面只在本机处理）
+- 分享链接：照片、视频、字和音乐存进 Cloudflare R2，对方点开就能看到，30 天后自动删除
+- 导出文件：打包成一个能离线双击打开的 HTML，不经过服务器
+
+## 目录
+
+- `public/index.html`：页面本体，样式、脚本、字体、手势模型全部内联成一个文件
+- `public/diagnose.html`：诊断版，打开 6 秒后在顶部显示浏览器内核、特性支持与报错，用来排查微信等内置浏览器的兼容问题
+- `src/runtime.js`：导出文件、分享链接、按链接或内嵌数据读取礼物。改完跑 `npm run build` 内联进两个页面
+- `functions/api/share.js`：`POST /api/share`，收下礼物存进 R2，返回编号
+- `functions/api/share/[id].js`：`GET /api/share/<编号>`，取回礼物
+- `lib/gift.js`：礼物的大小上限（30 MB）、条数上限（24）与字段校验
+
+## 命令
+
+- `npm install`：安装 wrangler
+- `npm run dev`：本机运行，R2 用本地模拟，http://localhost:8788
+- `npm run deploy`：部署到 Cloudflare Pages
+
+## 部署到自己的 Cloudflare
+
+先在 Cloudflare 后台开通 R2，然后：
+
+```
+npx wrangler login
+npx wrangler r2 bucket create xmas-gifts
+npx wrangler r2 bucket lifecycle add xmas-gifts expire-shares shares/ --expire-days 30 --force
+npx wrangler pages project create xmas --production-branch main
+npm run deploy
+```
+
+再到 Workers & Pages → xmas → Custom domains 绑定自己的域名
+
+上线后建议：
+
+- 在域名的 Security → WAF → Rate limiting rules 加一条：路径等于 `/api/share` 且方法为 POST 时，同一 IP 每 10 分钟最多 10 次，防止被刷存储
+- 访客上传的内容存在你的账号下，发现违规内容在 R2 的 `xmas-gifts` 桶里按编号删除 `shares/<编号>.json`
+
+## 第三方资源
+
+页面里内联了以下资源，各自沿用原许可：
+
+- [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 的 wasm 与 Hand Landmarker 模型：Apache License 2.0
+- [Long Cang](https://fonts.google.com/specimen/Long+Cang)、[Pinyon Script](https://fonts.google.com/specimen/Pinyon+Script)、[Archivo](https://fonts.google.com/specimen/Archivo)、[Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC)（子集）：SIL Open Font License 1.1
+
+其余代码以 MIT 许可开源，见 [LICENSE](LICENSE)
