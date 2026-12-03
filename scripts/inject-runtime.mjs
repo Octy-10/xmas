@@ -1,4 +1,4 @@
-// 把 src/runtime.js 内联进 public 下的页面，并确保「更多」菜单里有分享链接与导出文件。可重复执行
+// 把 src/runtime.js 内联进 public 下的页面，并确保「更多」菜单里有分享链接与分享文件。可重复执行
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -8,7 +8,7 @@ if (/<\/script|<!--/i.test(runtime)) throw new Error('runtime.js 里不能出现
 
 const OPEN = '<script id="xmas-gift-runtime">';
 const SHARE = '<button type="button" class="pill" data-action="share" data-astro-cid-h63hbiql>分享链接</button>';
-const EXPORT = /<button type="button" class="pill" data-action="export" data-astro-cid-h63hbiql>导出(?:文件)?<\/button>/;
+const EXPORT = /<button type="button" class="pill" data-action="export" data-astro-cid-h63hbiql>(?:导出|导出文件|分享文件)<\/button>/;
 
 for (const page of ['index.html', 'diagnose.html']) {
   const path = join(root, 'public', page);
@@ -21,9 +21,9 @@ for (const page of ['index.html', 'diagnose.html']) {
 
   const exportButton = html.match(EXPORT);
   if (!exportButton) throw new Error(`${page} 里没找到导出按钮`);
-  const buttons = (html.includes(SHARE) ? '' : SHARE) + exportButton[0].replace(/导出(?:文件)?</, '导出文件<');
+  const buttons = (html.includes(SHARE) ? '' : SHARE) + exportButton[0].replace(/>[^<]+</, '>分享文件<');
   html = html.replace(EXPORT, () => buttons);
-  html = html.replace('<!-- 不常用的操作：手势、保存截图、导出给别人、全屏、隐藏界面、摄像头画面 -->', '<!-- 不常用的操作：手势、保存截图、分享链接、导出文件、全屏、隐藏界面、摄像头画面 -->');
+  html = html.replace(/<!-- 不常用的操作：[^>]*-->/, '<!-- 不常用的操作：手势、保存截图、分享链接、分享文件、全屏、隐藏界面、摄像头画面 -->');
 
   writeFileSync(path, html);
   console.log(`${page}：${(Buffer.byteLength(html) / 1024 / 1024).toFixed(2)} MB`);

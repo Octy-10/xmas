@@ -8,7 +8,7 @@
   const RUNTIME = '<script id="xmas-gift-runtime">';
   const SHARE_LIMIT = 30 * 1024 * 1024;
   const online = location.protocol === 'https:' || location.protocol === 'http:';
-  // 页面脚本还没跑，这时的 DOM 就是原始文件，导出文件时以它为底
+  // 页面脚本还没跑，这时的 DOM 就是原始文件，分享文件时以它为底
   const source = '<!DOCTYPE html>' + document.documentElement.outerHTML;
 
   const open = () =>
@@ -122,7 +122,7 @@
   async function exportFile() {
     note('正在打包这棵树', true);
     const gift = await pack();
-    if (!gift) return note('先挂上照片再导出');
+    if (!gift) return note('先挂上照片再分享');
     gift.id = Date.now().toString(36) + Math.random().toString(36).slice(2);
     const json = JSON.stringify(gift).replace(/</g, '\\u003c');
     const base = source.replace(/<script type="application\/json" id="xmas-gift">[^<]*<\/script>/, '');
@@ -134,7 +134,7 @@
     link.download = 'merry-christmas-' + new Date().getFullYear() + '-礼物.html';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    note('已导出，发给对方直接打开就能看到');
+    note('文件已生成，发给对方直接打开就能看到');
   }
 
   async function shareLink() {
