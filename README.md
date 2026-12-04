@@ -9,8 +9,8 @@
 - WebGL 粒子光雕树，散开成一朵定格的烟花，拖动旋转、滚轮或双指缩放
 - 照片和视频挂成拍立得卡片，卡片下面可以写一行字
 - 默认是八音盒编配的公有领域圣诞曲，现场合成；也能换成自己的音乐
-- 手势操作：握拳聚合、张开散开、捏住拿起照片（摄像头画面只在本机处理）
-- 分享链接：照片、视频、字和音乐存进 Cloudflare R2，对方点开就能看到，30 天后自动删除
+- 手势操作：握拳聚合、张开散开、捏住拿起照片（摄像头画面只在本机处理，识别在后台线程里跑，不拖慢画面）
+- 分享链接：照片、视频、字和音乐存到服务器上，对方点开就能看到，30 天后自动删除
 - 分享文件：打包成一个能离线双击打开的 HTML，不经过服务器
 
 ## 目录
@@ -26,6 +26,9 @@
 - `functions/api/share.js`：`POST /api/share`，收下礼物存进 R2，返回编号
 - `functions/api/share/[id].js`：`GET /api/share/<编号>`，取回礼物
 - `lib/gift.js`：礼物的大小上限（30 MB）、条数上限（24）与字段校验
+- `server/server.mjs`：在自己的服务器上跑上面两个接口，与 Cloudflare 共用同一份处理函数，礼物存在本地磁盘
+- `server/nginx.conf`：自己服务器上的 nginx 站点配置：静态文件、缓存、限流、转发接口
+- `scripts/deploy-server.sh`：部署到自己的服务器
 
 ## 命令
 
@@ -33,6 +36,28 @@
 - `npm run build`：生成 `public/`
 - `npm run dev`：构建并本机运行，R2 用本地模拟，http://localhost:8788
 - `npm run deploy`：部署到 Cloudflare Pages
+- `npm run serve`：只跑分享接口，http://localhost:8787
+- `npm run deploy:server`：部署到自己的服务器
+
+## 部署到自己的服务器
+
+xmas.heyoct.com 部署在首尔的服务器上，国内访问比 Cloudflare 免费版快得多。服务器上需要 docker、nginx 和 HTTPS 证书，登录账号能免密 sudo
+
+```
+XMAS_HOST=用户@服务器 npm run deploy:server
+```
+
+脚本会构建并把页面与接口代码传到 `/srv/xmas/releases/<时间>`，切换 `/srv/xmas/current` 到新版本，起一个只听本机 8787 端口的 `node:22-alpine` 容器跑 `server/server.mjs`，并装一条每天清理 30 天前礼物的定时任务。礼物存在 `/srv/xmas/data/shares/<编号>.json`，发现违规内容按编号删除即可
+
+首次部署后，把 `server/nginx.conf` 里的域名和证书路径改成自己的，放进 nginx：
+
+```
+sudo cp server/nginx.conf /etc/nginx/sites-available/xmas
+sudo ln -s /etc/nginx/sites-available/xmas /etc/nginx/sites-enabled/xmas
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+最后把域名的 A 记录指向服务器
 
 ## 部署到自己的 Cloudflare
 

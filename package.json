@@ -5,7 +5,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "npm run build && wrangler pages dev",
-    "deploy": "npm run build && wrangler pages deploy"
+    "deploy": "npm run build && wrangler pages deploy",
+    "serve": "node server/server.mjs",
+    "deploy:server": "sh scripts/deploy-server.sh"
   },
   "devDependencies": {
     "wrangler": "4.170.0"
