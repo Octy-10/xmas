@@ -52,7 +52,7 @@ function emit(name, extension, bytes) {
 
 /** 单文件拆成网页版：页面只留结构、样式与入口脚本，大件按需从 assets/ 取 */
 function split(html) {
-  // 手势的 wasm、加载器与模型：原来藏在页尾，改成开启手势时再下载、解压
+  // 手势的 wasm、加载器与模型：原来藏在页尾，改成开启手势时再下载，交给 Worker 解压
   const lazy = {};
   html = html.replace(/<script type="text\/plain" id="(xmas-asset-\d+)">([^<]*)<\/script>/g, (_, id, data) => {
     lazy[id] = emit(id, '.lzma', Buffer.from(data, 'base64'));
@@ -61,9 +61,9 @@ function split(html) {
   if (Object.keys(lazy).length !== 3) throw new Error('手势资源应该有 3 份');
   html = replaceOnce(
     html,
-    /globalThis\.__xmasInflate=[^<]*?(?=<\/script>)/,
+    /globalThis\.__xmasRaw=[^<]*?(?=<\/script>)/,
     () =>
-      `const __xmasLazy=${JSON.stringify(lazy)};globalThis.__xmasInflate=(ids,types)=>Promise.all(ids.map(async(id,i)=>{const r=await fetch(__xmasLazy[id]);if(!r.ok)throw new Error("手势资源加载失败 "+r.status);return URL.createObjectURL(new Blob([lzma(new Uint8Array(await r.arrayBuffer()))],{type:types[i]}))}));`,
+      `const __xmasLazy=${JSON.stringify(lazy)};globalThis.__xmasRaw=ids=>Promise.all(ids.map(async id=>{const r=await fetch(__xmasLazy[id]);if(!r.ok)throw new Error("手势资源加载失败 "+r.status);return r.arrayBuffer()}));`,
     '手势解压入口',
   );
 
