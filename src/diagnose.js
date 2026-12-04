@@ -22,6 +22,7 @@
       ['CSS @layer', yes(safe(() => typeof CSSLayerBlockRule !== 'undefined'))],
       ['IndexedDB', yes(safe(() => indexedDB))],
       ['自定义元素已启动', yes(safe(() => customElements.get('xmas-tree')))],
+      ['渲染分辨率', safe(() => { const c = document.querySelector('[data-tree-canvas]'); const r = c.getBoundingClientRect(); return c.width + '×' + c.height + '，屏幕像素的 ' + Math.round(c.width / (r.width * devicePixelRatio) * 100) + '%'; }) || '-'],
       ['树状态', tree ? JSON.stringify(Object.assign({}, tree.dataset)).slice(0, 200) : '没有找到'],
       ['报错', errors.length ? errors.join('\n') : '无'],
     ];
@@ -30,5 +31,5 @@
     panel.setAttribute('style', 'position:fixed;z-index:2147483647;left:8px;right:8px;top:8px;max-height:70vh;overflow:auto;margin:0;padding:10px;background:rgba(255,255,255,.92);color:#000;font:12px/1.5 monospace;white-space:pre-wrap;word-break:break-all;border-radius:8px');
     panel.addEventListener('click', () => panel.remove());
     document.body.appendChild(panel);
-  }, 6000);
+  }, 10000);
 })();
