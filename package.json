@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/inject-runtime.mjs",
+    "build": "node scripts/build.mjs",
     "dev": "npm run build && wrangler pages dev",
     "deploy": "npm run build && wrangler pages deploy"
   },

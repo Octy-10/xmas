@@ -1,4 +1,4 @@
-// 礼物的导出、分享与读取。由 scripts/inject-runtime.mjs 内联进页面末尾，先于树的脚本运行
+// 礼物的分享与读取。由 scripts/build.mjs 内联进页面末尾，先于树的脚本运行
 (() => {
   const DB = 'xmas-tree';
   const PHOTOS = 'photos';
@@ -8,8 +8,14 @@
   const RUNTIME = '<script id="xmas-gift-runtime">';
   const SHARE_LIMIT = 30 * 1024 * 1024;
   const online = location.protocol === 'https:' || location.protocol === 'http:';
-  // 页面脚本还没跑，这时的 DOM 就是原始文件，分享文件时以它为底
-  const source = '<!DOCTYPE html>' + document.documentElement.outerHTML;
+  // 本地单文件：页面脚本还没跑，这时的 DOM 就是原始文件，分享文件时以它为底
+  // 网页版拆开加载，分享文件时改取完整的单文件 /offline.html
+  const source = online ? null : '<!DOCTYPE html>' + document.documentElement.outerHTML;
+  const offline = async () => {
+    const response = await fetch('/offline.html');
+    if (!response.ok) throw new Error('单文件取不到 ' + response.status);
+    return response.text();
+  };
 
   const open = () =>
     new Promise((ok, fail) => {
@@ -125,7 +131,7 @@
     if (!gift) return note('先挂上照片再分享');
     gift.id = Date.now().toString(36) + Math.random().toString(36).slice(2);
     const json = JSON.stringify(gift).replace(/</g, '\\u003c');
-    const base = source.replace(/<script type="application\/json" id="xmas-gift">[^<]*<\/script>/, '');
+    const base = (source ?? (await offline())).replace(/<script type="application\/json" id="xmas-gift">[^<]*<\/script>/, '');
     const at = base.indexOf(RUNTIME);
     const html = base.slice(0, at) + '<script type="application/json" id="' + GIFT + '">' + json + '<\/script>' + base.slice(at);
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
