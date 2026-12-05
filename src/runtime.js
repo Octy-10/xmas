@@ -5,6 +5,7 @@
   const MUSIC = 'music';
   const TRACK = 'track';
   const GIFT = 'xmas-gift';
+  const SETTINGS = 'xmas-gift-settings';
   const RUNTIME = '<script id="xmas-gift-runtime">';
   const SHARE_LIMIT = 30 * 1024 * 1024;
   const online = location.protocol === 'https:' || location.protocol === 'http:';
@@ -46,6 +47,19 @@
     return new Blob([bytes], { type });
   };
 
+  const recall = (key) => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
+  const remember = (key, value) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {}
+  };
+
   let timer = 0;
   const note = (text, stay = false) => {
     const tree = document.querySelector('xmas-tree');
@@ -73,16 +87,17 @@
   }
 
   // 第一次打开一份礼物时，先把照片和音乐放进这台浏览器，树再去读；之后的改动归对方自己
-  globalThis.__xmasGiftReady = (async () => {
+  // 送礼人的设置记在本地，再打开同一份礼物不用重新下载也能还原
+  const settled = (gift) => {
+    remember(SETTINGS, JSON.stringify(gift.settings ?? null));
+    return gift.settings ?? null;
+  };
+  const ready = (async () => {
     const id = document.getElementById(GIFT) ? null : online && new URLSearchParams(location.search).get('g');
-    try {
-      if (id && localStorage.getItem(GIFT) === id) return;
-    } catch {}
+    if (id && recall(GIFT) === id) return JSON.parse(recall(SETTINGS) ?? 'null');
     const gift = await incoming();
-    if (!gift) return;
-    try {
-      if (localStorage.getItem(GIFT) === gift.id) return;
-    } catch {}
+    if (!gift) return null;
+    if (recall(GIFT) === gift.id) return settled(gift);
     const photos = await Promise.all(gift.items.map(async (item) => ({ ...item, blob: await decode(item.blob) })));
     const music = gift.track && (await decode(gift.track));
     const db = await open();
@@ -100,15 +115,47 @@
     } finally {
       db.close();
     }
-    try {
-      localStorage.setItem(GIFT, gift.id);
-    } catch {}
+    remember(GIFT, gift.id);
+    return settled(gift);
   })().catch((error) => {
     console.error('礼物没能挂上树', error);
     note('礼物没能打开，刷新再试一次');
+    return null;
   });
+  globalThis.__xmasGiftReady = ready;
 
-  /** 把树上的照片、视频、字和音乐打包成礼物；空树返回 null */
+  const tree = document.querySelector('xmas-tree');
+  const button = (action) => tree?.querySelector('[data-action="' + action + '"]');
+  const pressed = (action) => button(action)?.getAttribute('aria-pressed') === 'true';
+  const treeReady = () =>
+    new Promise((ok) => {
+      if (!tree) return;
+      const check = () => 'ready' in tree.dataset && (watch.disconnect(), ok());
+      const watch = new MutationObserver(check);
+      watch.observe(tree, { attributes: true, attributeFilter: ['data-ready'] });
+      check();
+    });
+
+  /** 按送礼人的设置还原：音效、散成星河、音乐。浏览器不许网页自己出声，音乐等对方第一次点屏幕时再放 */
+  async function restore(settings) {
+    await treeReady();
+    if (pressed('effects') !== settings.effects) button('effects')?.click();
+    if (settings.mode === 'galaxy' && tree.dataset.mode !== 'galaxy') button('mode')?.click();
+    if (!settings.music || pressed('music')) return;
+    note('点一下屏幕播放音乐', true);
+    const events = ['pointerup', 'keydown'];
+    const play = (event) => {
+      for (const type of events) removeEventListener(type, play, true);
+      delete tree.dataset.notice;
+      // 对方点的正好是音乐相关的按钮，就照对方的意思来
+      if (event.target instanceof Element && event.target.closest('[data-action="music"], [data-action="track"], [data-action="default-track"]')) return;
+      if (!pressed('music')) button('music')?.click();
+    };
+    for (const type of events) addEventListener(type, play, true);
+  }
+  ready.then((settings) => settings && restore(settings));
+
+  /** 把树上的照片、视频、字、音乐和当前设置打包成礼物；空树返回 null */
   async function pack() {
     await globalThis.__xmasGiftReady;
     const db = await open();
@@ -122,7 +169,8 @@
     const items = await Promise.all(
       photos.map(async ({ id, kind, caption, added, blob }) => ({ id, kind: kind ?? 'photo', caption, added, blob: await encode(blob) })),
     );
-    return { items, track: music ? await encode(music) : null };
+    const settings = { music: pressed('music'), effects: pressed('effects'), mode: tree?.dataset.mode === 'galaxy' ? 'galaxy' : 'tree' };
+    return { items, track: music ? await encode(music) : null, settings };
   }
 
   async function exportFile() {
