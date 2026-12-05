@@ -6,6 +6,8 @@
   const TRACK = 'track';
   const GIFT = 'xmas-gift';
   const SETTINGS = 'xmas-gift-settings';
+  const GREETING = 'xmas-greeting';
+  const GREETING_LIMIT = 30;
   const RUNTIME = '<script id="xmas-gift-runtime">';
   const SHARE_LIMIT = 30 * 1024 * 1024;
   const online = location.protocol === 'https:' || location.protocol === 'http:';
@@ -59,6 +61,8 @@
       localStorage.setItem(key, value);
     } catch {}
   };
+  /** 祝福语只留一行纯文字，与 lib/gift.js 的校验一致 */
+  const tidy = (text) => (typeof text === 'string' ? text.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, GREETING_LIMIT) : '');
 
   let timer = 0;
   const note = (text, stay = false) => {
@@ -86,11 +90,13 @@
     return response.json();
   }
 
-  // 第一次打开一份礼物时，先把照片和音乐放进这台浏览器，树再去读；之后的改动归对方自己
+  // 第一次打开一份礼物时，先把照片、音乐和祝福语放进这台浏览器，树再去读；之后的改动归对方自己
+  // 只还原送礼人的音乐开关，散成星河之类的状态不同步，每个人第一次打开都看默认的出场
   // 送礼人的设置记在本地，再打开同一份礼物不用重新下载也能还原
   const settled = (gift) => {
-    remember(SETTINGS, JSON.stringify(gift.settings ?? null));
-    return gift.settings ?? null;
+    const settings = gift.settings ? { music: gift.settings.music === true } : null;
+    remember(SETTINGS, JSON.stringify(settings));
+    return settings;
   };
   const ready = (async () => {
     const id = document.getElementById(GIFT) ? null : online && new URLSearchParams(location.search).get('g');
@@ -115,6 +121,7 @@
     } finally {
       db.close();
     }
+    remember(GREETING, tidy(gift.greeting));
     remember(GIFT, gift.id);
     return settled(gift);
   })().catch((error) => {
@@ -136,11 +143,9 @@
       check();
     });
 
-  /** 按送礼人的设置还原：音效、散成星河、音乐。浏览器不许网页自己出声，音乐等对方第一次点屏幕时再放 */
+  /** 送礼人开着音乐就为对方放上。浏览器不许网页自己出声，等对方第一次点屏幕时再放 */
   async function restore(settings) {
     await treeReady();
-    if (pressed('effects') !== settings.effects) button('effects')?.click();
-    if (settings.mode === 'galaxy' && tree.dataset.mode !== 'galaxy') button('mode')?.click();
     if (!settings.music || pressed('music')) return;
     note('点一下屏幕播放音乐', true);
     const events = ['pointerup', 'keydown'];
@@ -155,7 +160,73 @@
   }
   ready.then((settings) => settings && restore(settings));
 
-  /** 把树上的照片、视频、字、音乐和当前设置打包成礼物；空树返回 null */
+  // 祝福语：显示在标题下面，从「更多」里打开底部的输入框来写，边写边显示
+  const greeting = tree?.querySelector('[data-greeting]');
+  const greetingInput = tree?.querySelector('[data-greeting-input]');
+  const showGreeting = (text) => {
+    if (!greeting) return;
+    greeting.textContent = text;
+    greeting.hidden = !text;
+  };
+  ready.then(() => showGreeting(tidy(recall(GREETING))));
+  const writing = (open) => {
+    if (!tree || !greetingInput) return;
+    tree.toggleAttribute('data-writing', open);
+    if (!open) return greetingInput.blur();
+    tree.querySelector('[popover]:popover-open')?.hidePopover();
+    greetingInput.value = tidy(recall(GREETING));
+    greetingInput.focus();
+  };
+  greetingInput?.addEventListener('input', () => {
+    const text = tidy(greetingInput.value);
+    remember(GREETING, text);
+    // 正在写的字直接出现，不再等出场动画
+    if (greeting) greeting.dataset.live = '';
+    showGreeting(text);
+  });
+  greetingInput?.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === 'Escape') && writing(false));
+
+  // 片头：标题和祝福语先在画面中间写出来，树聚好后停在微光里等着；写完稍停，文字滑回原位，树同时点亮
+  // 点一下屏幕或按键直接跳过；减弱动效时不放片头，树画不出来时立刻结束
+  const intro = tree?.querySelector('.intro');
+  if (intro && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    const GATHER = 2600;
+    const HOLD = { greeting: 1500, title: 700 };
+    const GLIDE = 1400;
+    const skips = ['pointerdown', 'keydown'];
+    const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const writes = () => intro.getAnimations({ subtree: true }).filter((animation) => animation.animationName === 'write');
+    let ended = false;
+    const end = (glide) => {
+      if (ended) return;
+      ended = true;
+      for (const type of skips) removeEventListener(type, skip, true);
+      for (const animation of writes()) animation.finish();
+      const first = intro.getBoundingClientRect();
+      delete tree.dataset.opening;
+      tree.dispatchEvent(new Event('xmas-opening-end'));
+      if (!glide) return;
+      const last = intro.getBoundingClientRect();
+      const from = `translate(${first.left - last.left}px, ${first.top - last.top}px) scale(${first.width / last.width})`;
+      intro.animate([{ transformOrigin: '0 0', transform: from }, { transformOrigin: '0 0', transform: 'none' }], {
+        duration: GLIDE,
+        easing: 'cubic-bezier(.65, 0, .25, 1)',
+      });
+    };
+    const skip = () => end(true);
+    tree.dataset.opening = '';
+    for (const type of skips) addEventListener(type, skip, true);
+    new MutationObserver((_, watch) => 'fallback' in tree.dataset && (watch.disconnect(), end(false))).observe(tree, {
+      attributes: true,
+      attributeFilter: ['data-fallback'],
+    });
+    ready
+      .then(() => Promise.all([treeReady().then(() => sleep(GATHER)), ...writes().map((animation) => animation.finished)]))
+      .then(() => sleep(greeting && !greeting.hidden ? HOLD.greeting : HOLD.title))
+      .then(() => end(true), () => end(true));
+  }
+
+  /** 把树上的照片、视频、字、音乐、祝福语和音乐开关打包成礼物；什么都没有返回 null */
   async function pack() {
     await globalThis.__xmasGiftReady;
     const db = await open();
@@ -165,18 +236,18 @@
     } finally {
       db.close();
     }
-    if (!photos.length && !music) return null;
+    const greeting = tidy(recall(GREETING));
+    if (!photos.length && !music && !greeting) return null;
     const items = await Promise.all(
       photos.map(async ({ id, kind, caption, added, blob }) => ({ id, kind: kind ?? 'photo', caption, added, blob: await encode(blob) })),
     );
-    const settings = { music: pressed('music'), effects: pressed('effects'), mode: tree?.dataset.mode === 'galaxy' ? 'galaxy' : 'tree' };
-    return { items, track: music ? await encode(music) : null, settings };
+    return { items, track: music ? await encode(music) : null, greeting, settings: { music: pressed('music') } };
   }
 
   async function exportFile() {
     note('正在打包这棵树', true);
     const gift = await pack();
-    if (!gift) return note('先挂上照片再分享');
+    if (!gift) return note('先挂上照片或写一句祝福再分享');
     gift.id = Date.now().toString(36) + Math.random().toString(36).slice(2);
     const json = JSON.stringify(gift).replace(/</g, '\\u003c');
     const base = (source ?? (await offline())).replace(/<script type="application\/json" id="xmas-gift">[^<]*<\/script>/, '');
@@ -194,7 +265,7 @@
   async function shareLink() {
     note('正在上传这棵树', true);
     const gift = await pack();
-    if (!gift) return note('先挂上照片再分享');
+    if (!gift) return note('先挂上照片或写一句祝福再分享');
     const body = JSON.stringify(gift);
     if (body.length > SHARE_LIMIT) return note('照片和视频太大了，去掉几个再分享');
     const response = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
@@ -225,13 +296,13 @@
       busy = false;
     }
   };
-  const actions = { export: run(exportFile), share: run(shareLink) };
+  const actions = { export: run(exportFile), share: run(shareLink), greeting: () => writing(true), 'greeting-done': () => writing(false) };
 
   // 本地双击打开时没有服务器，收起分享链接
   if (!online) document.querySelector('[data-action="share"]')?.remove();
 
   document.addEventListener('click', (event) => {
-    const button = event.target instanceof Element && event.target.closest('[data-action="export"], [data-action="share"]');
+    const button = event.target instanceof Element && event.target.closest('[data-action="export"], [data-action="share"], [data-action="greeting"], [data-action="greeting-done"]');
     if (button) actions[button.dataset.action]();
   });
 })();
