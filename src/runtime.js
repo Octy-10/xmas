@@ -8,6 +8,9 @@
   const SETTINGS = 'xmas-gift-settings';
   const GREETING = 'xmas-greeting';
   const GREETING_LIMIT = 30;
+  const THEME = 'xmas-theme';
+  const PALETTE = 'xmas-palette';
+  const CAMERA_COLOR = 'xmas-camera-color';
   const RUNTIME = '<script id="xmas-gift-runtime">';
   const SHARE_LIMIT = 30 * 1024 * 1024;
   const online = location.protocol === 'https:' || location.protocol === 'http:';
@@ -122,6 +125,8 @@
       db.close();
     }
     remember(GREETING, tidy(gift.greeting));
+    remember(THEME, gift.theme ?? '');
+    remember(PALETTE, gift.palette ?? '');
     remember(GIFT, gift.id);
     return settled(gift);
   })().catch((error) => {
@@ -186,13 +191,83 @@
   });
   greetingInput?.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === 'Escape') && writing(false));
 
+  // 主题：五套预设或自定义。自定义只挑树、灯光、点缀、天空四个主色，整套配色由树的脚本推出来
+  // 选择记在本地，打开礼物时换成送礼人的那套；树和界面按 data-theme 与 data-palette 换色
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const picks = [...(tree?.querySelectorAll('[data-theme-pick]') ?? [])];
+  const tones = [...(tree?.querySelectorAll('[data-tone]') ?? [])];
+  const custom = picks.find((pick) => pick.dataset.themePick === 'custom');
+  const themes = picks.map((pick) => pick.dataset.themePick);
+  const validPalette = (text) => {
+    const colors = String(text ?? '').split(',');
+    return colors.length === tones.length && colors.every((color) => HEX.test(color)) ? colors.join(',') : null;
+  };
+  const keysOf = (id) => picks.find((pick) => pick.dataset.themePick === id)?.dataset.keys;
+  const useTheme = (id, palette) => {
+    if (!tree || !themes.length) return;
+    let theme = themes.includes(id) ? id : themes[0];
+    const colors = theme === 'custom' ? validPalette(palette) : null;
+    if (theme === 'custom' && !colors) theme = themes[0];
+    tree.dataset.theme = theme;
+    if (colors) tree.dataset.palette = colors;
+    else delete tree.dataset.palette;
+    for (const pick of picks) pick.setAttribute('aria-pressed', String(pick.dataset.themePick === theme));
+    // 取色器只在选中自定义时展开，上次自定义过就接着改，没有就从眼前这套开始
+    const shown = (colors ?? keysOf(theme) ?? '').split(',');
+    tones.forEach((tone, index) => shown[index] && (tone.value = shown[index]));
+    const swatch = validPalette(recall(PALETTE)) ?? colors;
+    if (custom && swatch) swatch.split(',').forEach((color, index) => custom.style.setProperty('--c' + index, color));
+  };
+  const savedTheme = () => useTheme(recall(THEME), recall(PALETTE));
+  savedTheme();
+  ready.then(savedTheme);
+  const choose = (id, palette) => {
+    remember(THEME, id);
+    if (palette) remember(PALETTE, palette);
+    useTheme(id, palette);
+  };
+  for (const pick of picks)
+    pick.addEventListener('click', () => {
+      const id = pick.dataset.themePick;
+      if (id !== 'custom') return choose(id);
+      choose('custom', validPalette(recall(PALETTE)) ?? keysOf(tree.dataset.theme) ?? keysOf(themes[0]));
+    });
+  for (const tone of tones) tone.addEventListener('input', () => choose('custom', tones.map((t) => t.value).join(',')));
+
+  // 调主题时只留配色面板，其他界面藏起来；点完成或按 Esc 回去。面板开关都会触发 toggle，状态只在这里同步
+  const panel = tree?.querySelector('.theme-panel');
+  const theming = (on) => {
+    if (!panel || panel.matches(':popover-open') === on) return;
+    if (on) tree.querySelector('#xmas-settings:popover-open')?.hidePopover();
+    on ? panel.showPopover() : panel.hidePopover();
+  };
+  panel?.addEventListener('toggle', (event) => tree.toggleAttribute('data-theming', event.newState === 'open'));
+  tree?.querySelector('[data-theme-open]')?.addEventListener('click', () => theming(true));
+  panel?.querySelector('[data-theme-done]')?.addEventListener('click', () => theming(false));
+  document.addEventListener('keydown', (event) => event.key === 'Escape' && theming(false));
+
+  // 摄像头画面默认黑白，小窗右下角的圆点切换彩色；只是显示效果，识别始终用原始画面。选择记在本地，不随礼物分享
+  const cameraColor = tree?.querySelector('[data-lens-color]');
+  const useCameraColor = (on) => {
+    tree.toggleAttribute('data-camera-color', on);
+    cameraColor.setAttribute('aria-pressed', String(on));
+  };
+  if (cameraColor) {
+    useCameraColor(recall(CAMERA_COLOR) === '1');
+    cameraColor.addEventListener('click', () => {
+      const on = !tree.hasAttribute('data-camera-color');
+      remember(CAMERA_COLOR, on ? '1' : '');
+      useCameraColor(on);
+    });
+  }
+
   // 片头：标题和祝福语先在画面中间写出来，树聚好后停在微光里等着；写完稍停，文字滑回原位，树同时点亮
   // 点一下屏幕或按键直接跳过；减弱动效时不放片头，树画不出来时立刻结束
   const intro = tree?.querySelector('.intro');
   if (intro && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
-    const GATHER = 2600;
-    const HOLD = { greeting: 1500, title: 700 };
-    const GLIDE = 1400;
+    const GATHER = 2200;
+    const HOLD = { greeting: 900, title: 400 };
+    const GLIDE = 1100;
     const skips = ['pointerdown', 'keydown'];
     const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
     const writes = () => intro.getAnimations({ subtree: true }).filter((animation) => animation.animationName === 'write');
@@ -226,7 +301,7 @@
       .then(() => end(true), () => end(true));
   }
 
-  /** 把树上的照片、视频、字、音乐、祝福语和音乐开关打包成礼物；什么都没有返回 null */
+  /** 把树上的照片、视频、字、音乐、祝福语、主题和音乐开关打包成礼物；什么都没有返回 null */
   async function pack() {
     await globalThis.__xmasGiftReady;
     const db = await open();
@@ -241,7 +316,7 @@
     const items = await Promise.all(
       photos.map(async ({ id, kind, caption, added, blob }) => ({ id, kind: kind ?? 'photo', caption, added, blob: await encode(blob) })),
     );
-    return { items, track: music ? await encode(music) : null, greeting, settings: { music: pressed('music') } };
+    return { items, track: music ? await encode(music) : null, greeting, theme: tree?.dataset.theme, palette: tree?.dataset.palette, settings: { music: pressed('music') } };
   }
 
   async function exportFile() {

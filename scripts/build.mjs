@@ -39,7 +39,7 @@ function withRuntime(html) {
   if (!exportButton) throw new Error('page.html 里没找到分享文件按钮');
   const buttons = (html.includes(SHARE) ? '' : SHARE) + exportButton[0].replace(/>[^<]+</, '>分享文件<');
   html = html.replace(EXPORT, () => buttons);
-  return html.replace(/<!-- 不常用的操作：[^>]*-->/, '<!-- 不常用的操作：保存截图、分享链接、分享文件、全屏、隐藏界面、摄像头画面 -->');
+  return html.replace(/<!-- 不常用的操作：[^>]*-->/, '<!-- 不常用的操作：分享链接、分享文件、主题、祝福语、全屏、隐藏界面 -->');
 }
 
 /** 写进 assets/，返回站内地址。同样的内容得到同样的文件名 */
