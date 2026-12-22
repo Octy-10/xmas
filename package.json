@@ -10,6 +10,7 @@
     "deploy:server": "sh scripts/deploy-server.sh"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "wrangler": "4.170.0"
   }
 }

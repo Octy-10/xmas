@@ -1,6 +1,5 @@
 // 礼物的分享与读取。由 scripts/build.mjs 内联进页面末尾，先于树的脚本运行
 (() => {
-  const DB = 'xmas-tree';
   const PHOTOS = 'photos';
   const MUSIC = 'music';
   const TRACK = 'track';
@@ -10,22 +9,34 @@
   const GREETING_LIMIT = 30;
   const THEME = 'xmas-theme';
   const PALETTE = 'xmas-palette';
+  const SCENE = 'xmas-scene';
   const CAMERA_COLOR = 'xmas-camera-color';
   const RUNTIME = '<script id="xmas-gift-runtime">';
   const SHARE_LIMIT = 30 * 1024 * 1024;
   const online = location.protocol === 'https:' || location.protocol === 'http:';
   // 本地单文件：页面脚本还没跑，这时的 DOM 就是原始文件，分享文件时以它为底
+  // 只有页头那句脚本给 <html> 加了 data-js，要去掉，否则对方在不跑脚本的预览里看不到提示
   // 网页版拆开加载，分享文件时改取完整的单文件 /offline.html
-  const source = online ? null : '<!DOCTYPE html>' + document.documentElement.outerHTML;
+  const source = online ? null : '<!DOCTYPE html>' + document.documentElement.outerHTML.replace(/^<html[^>]*>/, (tag) => tag.replace(' data-js=""', ''));
   const offline = async () => {
     const response = await fetch('/offline.html');
     if (!response.ok) throw new Error('单文件取不到 ' + response.status);
     return response.text();
   };
 
+  // 自己的树和收到的每份礼物各存一处，打开谁的链接都不会动到别的树。树的脚本按 __xmasShelf 找数据库
+  const enclosed = document.getElementById(GIFT);
+  const embedded = enclosed && JSON.parse(enclosed.textContent);
+  let giftId = null;
+  const useShelf = (id) => {
+    giftId = id;
+    globalThis.__xmasShelf = id ? 'xmas-gift-' + id : 'xmas-tree';
+  };
+  useShelf(embedded ? embedded.id : online ? new URLSearchParams(location.search).get('g') : null);
+
   const open = () =>
     new Promise((ok, fail) => {
-      const request = indexedDB.open(DB, 2);
+      const request = indexedDB.open(globalThis.__xmasShelf, 2);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(PHOTOS)) db.createObjectStore(PHOTOS, { keyPath: 'id' });
@@ -52,16 +63,18 @@
     return new Blob([bytes], { type });
   };
 
+  /** 摄像头颜色是这台设备的偏好，其余都跟着各自的树走 */
+  const scoped = (key) => (giftId && key !== CAMERA_COLOR ? key + ':' + giftId : key);
   const recall = (key) => {
     try {
-      return localStorage.getItem(key);
+      return localStorage.getItem(scoped(key));
     } catch {
       return null;
     }
   };
   const remember = (key, value) => {
     try {
-      localStorage.setItem(key, value);
+      localStorage.setItem(scoped(key), value);
     } catch {}
   };
   /** 祝福语只留一行纯文字，与 lib/gift.js 的校验一致 */
@@ -80,11 +93,8 @@
 
   /** 礼物来自文件里内嵌的一份，或者链接上的 ?g= 编号 */
   async function incoming() {
-    const embedded = document.getElementById(GIFT);
-    if (embedded) return JSON.parse(embedded.textContent);
-    const id = online && new URLSearchParams(location.search).get('g');
-    if (!id) return null;
-    const response = await fetch('/api/share/' + encodeURIComponent(id));
+    if (embedded || !giftId) return embedded;
+    const response = await fetch('/api/share/' + encodeURIComponent(giftId));
     if (response.status === 404) {
       note('这份礼物已经过期了');
       return null;
@@ -101,12 +111,8 @@
     remember(SETTINGS, JSON.stringify(settings));
     return settings;
   };
-  const ready = (async () => {
-    const id = document.getElementById(GIFT) ? null : online && new URLSearchParams(location.search).get('g');
-    if (id && recall(GIFT) === id) return JSON.parse(recall(SETTINGS) ?? 'null');
-    const gift = await incoming();
-    if (!gift) return null;
-    if (recall(GIFT) === gift.id) return settled(gift);
+  /** 把一份礼物整个放进当前这处存储 */
+  async function stow(gift) {
     const photos = await Promise.all(gift.items.map(async (item) => ({ ...item, blob: await decode(item.blob) })));
     const music = gift.track && (await decode(gift.track));
     const db = await open();
@@ -127,8 +133,14 @@
     remember(GREETING, tidy(gift.greeting));
     remember(THEME, gift.theme ?? '');
     remember(PALETTE, gift.palette ?? '');
+    remember(SCENE, gift.scene ?? '');
     remember(GIFT, gift.id);
     return settled(gift);
+  }
+  const ready = (async () => {
+    if (giftId && recall(GIFT) === giftId) return JSON.parse(recall(SETTINGS) ?? 'null');
+    const gift = await incoming();
+    return gift && stow(gift);
   })().catch((error) => {
     console.error('礼物没能挂上树', error);
     note('礼物没能打开，刷新再试一次');
@@ -203,8 +215,10 @@
     return colors.length === tones.length && colors.every((color) => HEX.test(color)) ? colors.join(',') : null;
   };
   const keysOf = (id) => picks.find((pick) => pick.dataset.themePick === id)?.dataset.keys;
-  const useTheme = (id, palette) => {
+  const useTheme = (saved, palette) => {
     if (!tree || !themes.length) return;
+    // 换掉的旧主题：以前选过或分享过的跟着换成新的
+    const id = { champagne: 'blossom', pine: 'polar' }[saved] ?? saved;
     let theme = themes.includes(id) ? id : themes[0];
     const colors = theme === 'custom' ? validPalette(palette) : null;
     if (theme === 'custom' && !colors) theme = themes[0];
@@ -233,6 +247,23 @@
       choose('custom', validPalette(recall(PALETTE)) ?? keysOf(tree.dataset.theme) ?? keysOf(themes[0]));
     });
   for (const tone of tones) tone.addEventListener('input', () => choose('custom', tones.map((t) => t.value).join(',')));
+
+  // 背景场景：与主题一样记在本地、随礼物带过去。画法在 src/scenes.glsl
+  const places = [...(tree?.querySelectorAll('[data-scene-pick]') ?? [])];
+  const useScene = (id) => {
+    if (!places.length) return;
+    const chosen = places.find((place) => place.dataset.scenePick === id) ?? places[0];
+    tree.dataset.scene = chosen.dataset.scenePick;
+    for (const place of places) place.setAttribute('aria-pressed', String(place === chosen));
+  };
+  const savedScene = () => useScene(recall(SCENE));
+  savedScene();
+  ready.then(savedScene);
+  for (const place of places)
+    place.addEventListener('click', () => {
+      remember(SCENE, place.dataset.scenePick);
+      savedScene();
+    });
 
   // 调主题时只留配色面板，其他界面藏起来；点完成或按 Esc 回去。面板开关都会触发 toggle，状态只在这里同步
   const panel = tree?.querySelector('.theme-panel');
@@ -265,8 +296,8 @@
   // 点一下屏幕或按键直接跳过；减弱动效时不放片头，树画不出来时立刻结束
   const intro = tree?.querySelector('.intro');
   if (intro && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
-    const GATHER = 2200;
-    const HOLD = { greeting: 900, title: 400 };
+    const GATHER = 1200;
+    const HOLD = { greeting: 900, title: 200 };
     const GLIDE = 1100;
     const skips = ['pointerdown', 'keydown'];
     const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -316,7 +347,21 @@
     const items = await Promise.all(
       photos.map(async ({ id, kind, caption, added, blob }) => ({ id, kind: kind ?? 'photo', caption, added, blob: await encode(blob) })),
     );
-    return { items, track: music ? await encode(music) : null, greeting, theme: tree?.dataset.theme, palette: tree?.dataset.palette, settings: { music: pressed('music') } };
+    return { items, track: music ? await encode(music) : null, greeting, theme: tree?.dataset.theme, palette: tree?.dataset.palette, scene: tree?.dataset.scene, settings: { music: pressed('music') } };
+  }
+
+  /** 照片重新压到长边 1280。只在超过上传上限时用，视频和音乐不动 */
+  async function shrink(item) {
+    if (item.kind !== 'photo') return item;
+    const image = await createImageBitmap(await decode(item.blob));
+    const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.close();
+    const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.8));
+    return blob ? { ...item, blob: await encode(blob) } : item;
   }
 
   async function exportFile() {
@@ -337,14 +382,36 @@
     note('文件已生成，发给对方直接打开就能看到');
   }
 
+  /** 在收到的礼物上改完再分享：改动搬去新链接，原来的链接下次打开仍是对方送的样子。没搬成就留在原处，链接照样能用 */
+  async function moveTo(gift) {
+    const from = giftId;
+    try {
+      useShelf(gift.id);
+      await stow(gift);
+    } catch (error) {
+      console.error('改动没能搬到新链接', error);
+      return useShelf(from);
+    }
+    history.replaceState(null, '', '/?g=' + gift.id);
+    useShelf(from);
+    remember(GIFT, '');
+    useShelf(gift.id);
+  }
+
   async function shareLink() {
     note('正在上传这棵树', true);
     const gift = await pack();
     if (!gift) return note('先挂上照片或写一句祝福再分享');
-    const body = JSON.stringify(gift);
+    let body = JSON.stringify(gift);
+    if (body.length > SHARE_LIMIT) {
+      // 逐张压，手机上同时解开几十张会爆内存
+      for (const [index, item] of gift.items.entries()) gift.items[index] = await shrink(item);
+      body = JSON.stringify(gift);
+    }
     if (body.length > SHARE_LIMIT) return note('照片和视频太大了，去掉几个再分享');
     const response = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
     if (response.status === 413) return note('照片和视频太大了，去掉几个再分享');
+    if (response.status === 429) return note('分享得太频繁了，过一分钟再试');
     if (!response.ok) throw new Error('上传失败 ' + response.status);
     const { id } = await response.json();
     const url = location.origin + '/?g=' + id;
@@ -356,6 +423,7 @@
       note('链接 30 天内有效', false);
       prompt('复制这个链接发给对方', url);
     }
+    if (giftId && !embedded) await moveTo({ ...gift, id });
   }
 
   let busy = false;
