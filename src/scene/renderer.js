@@ -1,20 +1,22 @@
 // 把一帧画出来：天空 → 烟花 → 礼物与玩偶 → 枝叶 → 球饰 → 照片 → 挂线 → 发光的粒子 → 泛光 → 调色
 import { FACE, FOCUS_FACE, FONT } from '../photos/card-face.js';
 import { createDecor } from './decor.js';
-import { canvasTexture, compile, compiled, photoTexture, renderTarget, staticBuffer, uniformsOf, vertexArray } from './gl.js';
+import { canvasTexture, compile, compiled, photoTexture, renderTarget, staticBuffer, tableTexture, uniformsOf, vertexArray } from './gl.js';
 import { CARD_STRIDE, FLOOR, HALF_FOV, MAX_CARDS, SHORE, THREAD_STRIDE } from './layout.js';
 import { clamp01, smooth } from './math.js';
-import { VERTEX } from './mesh.js';
+import { NOISE, noiseTable } from './noise.js';
 import { STRIDE } from './particles.js';
-import { SOURCES, skySource } from './shaders.js';
+import { SOURCES, glowSource, skySource } from './shaders.js';
+import { SHELLS, shellsAt } from './shells.js';
 import { SPRAY, createSprays } from './sprays.js';
 import { themeOf } from './themes.js';
 
 /** 背景场景，顺序就是着色器里的 PLACE */
 export const PLACES = ['night', 'aurora', 'village', 'moon', 'fireworks'];
+const AURORA = PLACES.indexOf('aurora');
 const FIREWORKS = PLACES.indexOf('fireworks');
-/** 与 fireworks.vert.glsl 的 SHELLS、STARS、SPINE 对应：最后一朵的星多一些 */
-const FIREWORK = { corners: 32, stars: 20 * 150 + 320 };
+/** 与 fireworks.vert.glsl 的 SPINE 对应；最后一朵的星多一些 */
+const FIREWORK = { corners: 32, stars: 150, finale: 320 };
 /** 上半年看到的是今年，下半年是明年 */
 const NEXT_YEAR = ((now) => now.getFullYear() + Number(now.getMonth() > 5))(new Date());
 
@@ -29,8 +31,14 @@ export class Renderer {
   #uniforms;
   /** 每个场景的天空，选到时才编译 */
   #skies = [];
+  /** 极光的光幕很柔，用一半的宽高画，再铺到天上 */
+  #glow = null;
+  #glowTarget = null;
   #year = null;
   #palette;
+  #colors;
+  #noise;
+  #shells;
   #arrays;
   #buffers;
   #counts;
@@ -80,13 +88,19 @@ export class Renderer {
     gl.bufferData(gl.UNIFORM_BUFFER, themeOf().data, gl.DYNAMIC_DRAW);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.#palette);
 
+    this.#noise = tableTexture(gl, noiseTable(), NOISE);
+    this.#shells = gl.createBuffer();
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, 1, this.#shells);
+    gl.bufferData(gl.UNIFORM_BUFFER, shellsAt(0, 1, themeOf().data).data, gl.DYNAMIC_DRAW);
+    this.#colors = themeOf().data;
+
     const sprays = createSprays();
     const decor = createDecor();
-    this.#counts = { sprays: sprays.length / SPRAY, train: decor.train, toys: decor.toys, decor: decor.data.length / VERTEX };
+    this.#counts = { sprays: sprays.length / SPRAY, train: decor.train, toys: decor.toys, fur: decor.fur, decor: decor.indices.length };
     this.#buffers = { cards: gl.createBuffer(), threads: gl.createBuffer() };
     this.#arrays = {
       particles: vertexArray(gl, staticBuffer(gl, data), [3, 3, 4]),
-      decor: vertexArray(gl, staticBuffer(gl, decor.data), [3, 3, 1]),
+      decor: vertexArray(gl, staticBuffer(gl, decor.data), [3, 3, 1], { indices: decor.indices }),
       sprays: vertexArray(gl, staticBuffer(gl, sprays), [3, 3, 4], { divisor: 1 }),
       cards: vertexArray(gl, this.#buffers.cards, [3, 3, 3, 4], { divisor: 1, capacity: MAX_CARDS }),
       threads: vertexArray(gl, this.#buffers.threads, [4], { capacity: MAX_CARDS * 2 }),
@@ -112,6 +126,7 @@ export class Renderer {
 
   setPalette(data) {
     const gl = this.#gl;
+    this.#colors = data;
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.#palette);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, data);
   }
@@ -125,9 +140,12 @@ export class Renderer {
   #compileSky(place) {
     const gl = this.#gl;
     const sky = { program: compile(gl, skySource(place)), uniforms: null };
-    compiled(gl, [sky.program], `场景 ${place} `).then((ok) => {
-      if (ok) sky.uniforms = uniformsOf(gl, sky.program);
+    const glow = place === AURORA ? { program: compile(gl, glowSource), uniforms: null } : null;
+    const parts = glow ? [glow, sky] : [sky];
+    compiled(gl, parts.map(({ program }) => program), `场景 ${place} `).then((ok) => {
+      if (ok) for (const part of parts) part.uniforms = uniformsOf(gl, part.program);
     });
+    if (glow) this.#glow = glow;
     if (place === FIREWORKS) document.fonts.load(`400 64px ${FONT.script}`, String(NEXT_YEAR)).finally(() => this.#writeYear());
     return sky;
   }
@@ -185,13 +203,14 @@ export class Renderer {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
       this.#target.depth = depth;
     }
+    this.#glowTarget = renderTarget(gl, Math.ceil(width / 2), Math.ceil(height / 2), format);
     for (let level = 1; level <= BLOOM.levels; level++)
       this.#bloom.push(renderTarget(gl, Math.max(1, Math.round(width / 2 ** level)), Math.max(1, Math.round(height / 2 ** level)), format));
   }
 
   #release() {
     const gl = this.#gl;
-    for (const target of [this.#target, ...this.#bloom]) {
+    for (const target of [this.#target, this.#glowTarget, ...this.#bloom]) {
       if (!target) continue;
       gl.deleteFramebuffer(target.framebuffer);
       gl.deleteTexture(target.texture);
@@ -240,15 +259,22 @@ export class Renderer {
     const target = this.#target;
     if (!target) return;
     const gl = this.#gl;
+    const showing = (place) => frame.place === place || (frame.veil < 1 && frame.from === place);
+    const shells = showing(FIREWORKS) ? this.#launch(frame) : null;
+    if (showing(AURORA)) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.#glowTarget.framebuffer);
+      gl.viewport(0, 0, this.#glowTarget.width, this.#glowTarget.height);
+      this.#paintSky(frame, shells, this.#glow, 1);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.#multisampled?.framebuffer ?? target.framebuffer);
     gl.viewport(0, 0, target.width, target.height);
     gl.depthMask(true);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
-    this.#drawSky(frame);
-    this.#drawFireworks(frame);
+    this.#drawSky(frame, shells);
+    if (shells) this.#drawFireworks(frame, shells);
     gl.enable(gl.DEPTH_TEST);
     if (frame.presence > 0.01) this.#drawDecor(frame);
     if (frame.morph < 0.4) this.#drawSprays(frame);
@@ -269,28 +295,42 @@ export class Renderer {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.#multisampled.framebuffer);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.framebuffer);
       gl.blitFramebuffer(0, 0, target.width, target.height, 0, 0, target.width, target.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      // 多重采样的内容合并完就没用了，告诉显卡不必写回内存，手机上省下大量带宽
+      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
     }
     this.#drawBloom(target);
     this.#composite(frame, target);
   }
 
-  #drawSky(frame) {
+  /** 这一刻天上有哪些烟花，写进着色器共用的缓冲 */
+  #launch(frame) {
+    const gl = this.#gl;
+    const shells = shellsAt(frame.time, this.#width / this.#height, this.#colors);
+    gl.bindBuffer(gl.UNIFORM_BUFFER, this.#shells);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, shells.data);
+    return shells;
+  }
+
+  #drawSky(frame, shells) {
     const gl = this.#gl;
     const fading = frame.veil < 1;
-    this.#paintSky(frame, fading ? frame.from : frame.place, 1);
+    this.#paintSky(frame, shells, this.#skies[fading ? frame.from : frame.place], 1);
     if (!fading) return;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    this.#paintSky(frame, frame.place, frame.veil);
+    this.#paintSky(frame, shells, this.#skies[frame.place], frame.veil);
     gl.disable(gl.BLEND);
   }
 
-  #paintSky(frame, place, veil) {
+  #paintSky(frame, shells, { program, uniforms }, veil) {
     const gl = this.#gl;
-    const { program, uniforms } = this.#skies[place];
     gl.useProgram(program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.#year);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.#noise);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.#glowTarget.texture);
     gl.uniform1f(uniforms.uAspect, this.#width / this.#height);
     gl.uniform1f(uniforms.uIgnite, frame.ignite);
     gl.uniform1f(uniforms.uTime, frame.time);
@@ -307,10 +347,13 @@ export class Renderer {
     gl.uniform3fv(uniforms.uEye, frame.eye);
     gl.uniformMatrix4fv(uniforms.uView, false, frame.view);
     gl.uniform1i(uniforms.uYear, 0);
+    gl.uniform1i(uniforms.uNoise, 1);
+    gl.uniform1i(uniforms.uGlow, 2);
+    if (shells) gl.uniform1i(uniforms.uBurstShells, shells.burst);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  #drawFireworks(frame) {
+  #drawFireworks(frame, shells) {
     const showing = (frame.place === FIREWORKS ? frame.veil : 0) + (frame.from === FIREWORKS ? 1 - frame.veil : 0);
     const strength = showing * (1 - smooth(clamp01((frame.morph - 0.05) / 0.7)));
     if (strength <= 0) return;
@@ -329,13 +372,17 @@ export class Renderer {
     gl.uniform1f(uniforms.uStrength, strength * frame.dim);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, FIREWORK.corners, FIREWORK.stars);
+    shells.stars.forEach((index, slot) => {
+      gl.uniform1i(uniforms.uShell, slot);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, FIREWORK.corners, index === SHELLS - 1 ? FIREWORK.finale : FIREWORK.stars);
+    });
     gl.disable(gl.BLEND);
   }
 
   #drawDecor(frame) {
     const gl = this.#gl;
-    const { train, toys, decor } = this.#counts;
+    const { train, toys, fur, decor } = this.#counts;
+    const triangles = (from, to) => gl.drawElements(gl.TRIANGLES, to - from, gl.UNSIGNED_INT, from * 4);
     const uniforms = this.#use('decor');
     gl.uniformMatrix4fv(uniforms.uViewProj, false, frame.viewProj);
     gl.uniform1f(uniforms.uPresence, frame.presence);
@@ -350,15 +397,16 @@ export class Renderer {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform1f(uniforms.uYaw, frame.yaw);
-    gl.drawArrays(gl.TRIANGLES, 0, train);
+    triangles(0, train);
     gl.uniform1f(uniforms.uYaw, frame.yaw + frame.time * TRAIN_SPEED);
-    gl.drawArrays(gl.TRIANGLES, train, toys - train);
+    triangles(train, toys);
     gl.uniform1f(uniforms.uYaw, frame.yaw);
-    gl.drawArrays(gl.TRIANGLES, toys, decor - toys);
+    triangles(toys, fur);
     gl.disable(gl.BLEND);
 
-    gl.uniform1i(uniforms.uShell, 1);
-    gl.drawArraysInstanced(gl.TRIANGLES, toys, decor - toys, FUR_SHELLS);
+    // 从最外一层往里画，被外层挡住的不用再算
+    gl.uniform1i(uniforms.uShell, FUR_SHELLS);
+    gl.drawElementsInstanced(gl.TRIANGLES, decor - fur, gl.UNSIGNED_INT, fur * 4, FUR_SHELLS);
   }
 
   #drawSprays(frame) {

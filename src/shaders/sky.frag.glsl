@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+precision highp int;
 
 in vec2 vUv;
 uniform float uAspect;
@@ -28,6 +29,12 @@ float bloom(vec2 p, vec2 at, vec2 size) {
 #include <props>
 #include <scenes>
 
+#ifdef GLOW
+void main() {
+  survey(vec2((vUv.x - 0.5) * uAspect, vUv.y));
+  outColor = vec4(auroraLight(gX, gUp), 1.0);
+}
+#else
 void main() {
   vec2 p = vec2((vUv.x - 0.5) * uAspect, vUv.y);
   // 近黑的暮夜，自底向上更深，把亮度让给树
@@ -147,3 +154,4 @@ void main() {
 
   outColor = vec4(max(c, 0.0) * uDim, seep(p));
 }
+#endif

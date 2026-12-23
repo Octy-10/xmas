@@ -201,13 +201,40 @@ xmas-tree[data-gesture='pinch'] [data-ui-lens][data-g='pinch'] {
     mask-position: 0 0;
   }
 }
+/* 每动一下浏览器都要重画整段字，所以一小步一小步地走，每步颜色只差几级，看不出停顿；各段连起来是一条缓入缓出的曲线 */
 @keyframes shimmer {
   0%,
   to {
     background-position: 0%;
+    animation-timing-function: steps(8);
+  }
+  12.5% {
+    background-position: 12.9%;
+    animation-timing-function: steps(22);
+  }
+  25% {
+    background-position: 50%;
+    animation-timing-function: steps(22);
+  }
+  37.5% {
+    background-position: 87.1%;
+    animation-timing-function: steps(8);
   }
   50% {
     background-position: 100%;
+    animation-timing-function: steps(8);
+  }
+  62.5% {
+    background-position: 87.1%;
+    animation-timing-function: steps(22);
+  }
+  75% {
+    background-position: 50%;
+    animation-timing-function: steps(22);
+  }
+  87.5% {
+    background-position: 12.9%;
+    animation-timing-function: steps(8);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

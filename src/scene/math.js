@@ -86,3 +86,12 @@ export function project(matrix, [x, y, z], width, height) {
   if (w <= 0) return null;
   return [((row(0) / w) * 0.5 + 0.5) * width, (0.5 - (row(1) / w) * 0.5) * height, w];
 }
+
+export const fract = (x) => x - Math.floor(x);
+/** 与 hash.glsl 同一个算法 */
+export function hash(x, y) {
+  const a = fract(x * 0.1031);
+  const b = fract(y * 0.1031);
+  const d = a * (b + 33.33) + b * (a + 33.33) + a * (a + 33.33);
+  return fract((a + b + 2 * d) * (a + d));
+}

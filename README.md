@@ -22,7 +22,7 @@
 
 - `src/index.html`：页面结构，`<!-- build:… -->` 处由构建脚本填入样式、脚本与资源
 - `src/main.js`：入口，注册 `<xmas-tree>`
-- `src/scene/`：画面。`layout.js` 定尺寸与位置，`stage.js` 管镜头、散开聚合与照片挂在哪，`renderer.js` 把一帧画出来，`themes.js` 是主题与材质，`particles.js`、`sprays.js`、`decor.js`、`toys.js` 生成光点、枝叶、礼物与玩偶
+- `src/scene/`：画面。`layout.js` 定尺寸与位置，`stage.js` 管镜头、散开聚合与照片挂在哪，`renderer.js` 把一帧画出来，`themes.js` 是主题与材质，`particles.js`、`sprays.js`、`decor.js`、`toys.js` 生成光点、枝叶、礼物与玩偶，`shells.js` 每帧排好烟花，`noise.js` 是噪声的查表
 - `src/shaders/`：着色器，用 `#include <名字>` 引用别的片段，由 `src/scene/shaders.js` 拼装。背景场景各占一个 `scene-*.glsl`
 - `src/photos/`：拍立得的画法、本地存储、视频播放与照片增删
 - `src/sound/`：八音盒曲谱、合成音色与播放控制

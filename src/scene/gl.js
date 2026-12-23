@@ -29,15 +29,17 @@ export async function compiled(gl, programs, label) {
   return false;
 }
 
-/** 程序里用到的全部 uniform，按名字取；同时把调色板绑到 0 号槽 */
+/** 程序里用到的全部 uniform，按名字取；同时把调色板绑到 0 号槽、烟花绑到 1 号槽 */
 export function uniformsOf(gl, program) {
   const uniforms = {};
   for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
     const { name } = gl.getActiveUniform(program, i);
     uniforms[name.replace(/\[0\]$/, '')] = gl.getUniformLocation(program, name);
   }
-  const palette = gl.getUniformBlockIndex(program, 'Palette');
-  if (palette !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, palette, 0);
+  ['Palette', 'Shells'].forEach((name, slot) => {
+    const block = gl.getUniformBlockIndex(program, name);
+    if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, slot);
+  });
   return uniforms;
 }
 
@@ -48,13 +50,17 @@ export function staticBuffer(gl, data) {
   return buffer;
 }
 
-/** 几个 float 分量交错排在一个缓冲里。divisor 为 1 时每个实例取一份；capacity 给出时按这个数量分配会变的缓冲 */
-export function vertexArray(gl, buffer, sizes, { divisor = 0, capacity = 0 } = {}) {
+/** 几个 float 分量交错排在一个缓冲里。divisor 为 1 时每个实例取一份；capacity 给出时按这个数量分配会变的缓冲；indices 给出时按索引画 */
+export function vertexArray(gl, buffer, sizes, { divisor = 0, capacity = 0, indices = null } = {}) {
   const array = gl.createVertexArray();
   const stride = sizes.reduce((sum, size) => sum + size) * 4;
   gl.bindVertexArray(array);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   if (capacity) gl.bufferData(gl.ARRAY_BUFFER, capacity * stride, gl.DYNAMIC_DRAW);
+  if (indices) {
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  }
   let offset = 0;
   sizes.forEach((size, location) => {
     gl.enableVertexAttribArray(location);
@@ -95,6 +101,17 @@ export function canvasTexture(gl, canvas) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   clampEdges(gl, gl.TEXTURE_2D);
+  return texture;
+}
+
+/** 按格子取数的表，每格四个字节 */
+export function tableTexture(gl, data, size) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, size, size);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   return texture;
 }
 

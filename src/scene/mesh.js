@@ -1,4 +1,4 @@
-// 拼模型：把椭球、圆柱、倒角盒、旋转体、环带、弯管都铺成三角形，每个顶点 7 个数：位置、法线、材质
+// 拼模型：把椭球、圆柱、倒角盒、旋转体、环带、弯管都铺成三角形，相邻的三角形共用顶点。每个顶点 7 个数：位置、法线、材质
 import { TAU, add, cross, dot, normalize, rotateY, scale, subtract } from './math.js';
 import { MATERIAL } from './themes.js';
 
@@ -9,6 +9,7 @@ const steps = (count) => Array.from({ length: count + 1 }, (_, i) => i / count);
 
 export class Mesh {
   data = [];
+  indices = [];
   #origin = [0, 0, 0];
   #turn = 0;
 
@@ -18,21 +19,20 @@ export class Mesh {
     this.#turn = turn;
   }
 
-  get vertices() {
-    return this.data.length / VERTEX;
-  }
-
   /** 在 us × vs 的格子上铺一张面，point 返回 [位置, 法线] */
   #surface(us, vs, point, material) {
     const id = MATERIAL[material];
+    const first = this.data.length / VERTEX;
+    for (const u of us)
+      for (const v of vs) {
+        const [position, normal] = point(u, v);
+        this.data.push(...add(rotateY(position, this.#turn), this.#origin), ...rotateY(normal, this.#turn), id);
+      }
     for (let i = 0; i < us.length - 1; i++)
       for (let j = 0; j < vs.length - 1; j++) {
-        const a = point(us[i], vs[j]);
-        const b = point(us[i + 1], vs[j]);
-        const c = point(us[i + 1], vs[j + 1]);
-        const d = point(us[i], vs[j + 1]);
-        for (const [position, normal] of [a, b, c, a, c, d])
-          this.data.push(...add(rotateY(position, this.#turn), this.#origin), ...rotateY(normal, this.#turn), id);
+        const a = first + i * vs.length + j;
+        const b = a + vs.length;
+        this.indices.push(a, b, b + 1, a, b + 1, a + 1);
       }
   }
 

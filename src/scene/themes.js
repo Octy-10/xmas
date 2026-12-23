@@ -21,6 +21,8 @@ const FUR = { plush: 0.036, suede: 0.013, fleece: 0.022 };
 
 /** 材质名对应的编号，顶点里存的就是它 */
 export const MATERIAL = Object.fromEntries(Object.keys(MATERIALS).map((name, i) => [name, i]));
+/** 会长绒毛的材质编号 */
+export const FURRY = new Set(Object.keys(FUR).map((name) => MATERIAL[name]));
 
 /** 每套主题：colors 顺序与 shaders/palette.glsl 一致；surfaces 改掉几种材质的底色；card 是贺卡的配色 */
 const THEMES = {

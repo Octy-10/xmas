@@ -8,10 +8,12 @@ uniform float uAspect;
 uniform float uGround;
 uniform float uPixel;
 uniform float uScale;
+uniform int uShell;
 
 out vec3 vLight;
 out float vAcross;
 
+#include <constants>
 #include <palette>
 
 #include <hash>
@@ -19,29 +21,28 @@ out float vAcross;
 #include <shells>
 
 const float SPINE = 15.0;
-const int STARS = 150;
 
 /** 花型：一颗星炸开时朝哪飞、飞多快 */
 vec2 launch(Shell s, float n, float total, float own, out float core) {
   core = 0.0;
   float turn = n * 2.39996 + s.seed * 6.28;
-  if (s.kind == 5) {
+  if (s.kind == 5.0) {
     // 喷花朝上张开一个扇面，中间高、两边低
     float lean = (fract(n * 0.618) - 0.5) * 1.05;
     return vec2(sin(lean), cos(lean)) * (0.5 + 0.5 * own) * (1.0 - 0.3 * abs(lean));
   }
-  if (s.kind == 2 || s.kind == 3) {
+  if (s.kind == 2.0 || s.kind == 3.0) {
     // 图形：三圈轮廓，越往里越小
     float ring = mod(n, 3.0);
     float scale = ring < 1.0 ? 1.0 : ring < 2.0 ? 0.72 : 0.44;
     float a = floor(n / 3.0) / 50.0 * 6.2831853;
     core = 1.0 - scale;
-    if (s.kind == 2) return vec2(sin(a) * sin(a) * sin(a), (13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a) + 2.0) / 16.0) * scale * 1.05;
+    if (s.kind == 2.0) return vec2(sin(a) * sin(a) * sin(a), (13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a) + 2.0) / 16.0) * scale * 1.05;
     const float K = 0.62831853;
     float b = abs(mod(a + K, 2.0 * K) - K);
     return vec2(sin(a), cos(a)) * scale * 0.62 * sin(K) / (0.5 * sin(K - b) + sin(b)) * 0.95;
   }
-  if (s.kind == 4 && n >= 104.0) {
+  if (s.kind == 4.0 && n >= 104.0) {
     // 斜斜一道光环套在球外面
     float a = (n - 104.0) / 46.0 * 6.2831853;
     float tilt = 0.35 * (s.seed - 0.5) + s.side * 0.3;
@@ -58,14 +59,13 @@ void main() {
   gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
   vLight = vec3(0.0);
   vAcross = 0.0;
-  int i = min(gl_InstanceID / STARS, SHELLS - 1);
-  float n = float(gl_InstanceID - i * STARS);
-  Shell s;
-  if (!shell(i, s)) return;
+  float n = float(gl_InstanceID);
+  Shell s = SHELL[uShell];
+  bool last = s.index == float(SHELLS - 1);
 
   float back = floor(float(gl_VertexID) * 0.5) / SPINE;
   float side = float(gl_VertexID & 1) * 2.0 - 1.0;
-  float own = hash(vec2(n + 0.5, float(i) * 7.0 + s.seed * 50.0));
+  float own = hash(vec2(n + 0.5, s.index * 7.0 + s.seed * 50.0));
   vec2 here;
   vec2 ahead;
   vec3 light;
@@ -82,9 +82,9 @@ void main() {
     light = mix(CHAMPAGNE, GOLD, back) * pow(max(1.0 - back, 0.0), 2.2) * 1.5 * smoothstep(0.0, 0.1, now) * (1.0 - 0.6 * now);
     width = 0.0016;
   } else {
-    bool willow = s.kind == 1;
-    bool mine = s.kind == 5;
-    bool shape = s.kind == 2 || s.kind == 3;
+    bool willow = s.kind == 1.0;
+    bool mine = s.kind == 5.0;
+    bool shape = s.kind == 2.0 || s.kind == 3.0;
     float drag = willow ? 1.25 : mine ? 1.5 : shape ? 3.2 : 2.5;
     float fall = willow ? 0.105 : mine ? 0.16 : shape ? 0.035 : 0.06;
     float life = s.life * (0.68 + 0.32 * own);
@@ -94,7 +94,7 @@ void main() {
     float then = s.age - ago;
     if (then < 0.0) { then = 0.0; }
     float core;
-    vec2 speed = launch(s, n, i == SHELLS - 1 ? 320.0 : s.kind == 4 ? 104.0 : 150.0, own, core) * s.size;
+    vec2 speed = launch(s, n, last ? 320.0 : s.kind == 4.0 ? 104.0 : 150.0, own, core) * s.size;
     float spent = exp(-drag * then);
     here = s.at + speed * (1.0 - spent);
     here.y -= fall * (then - (1.0 - spent) / drag);
@@ -113,11 +113,11 @@ void main() {
     float flicker = 1.0 - smoothstep(0.35, 0.8, burnt) * 0.7 * (0.5 + 0.5 * sin(uTime * (9.0 + 8.0 * own) + own * 60.0 + back * 9.0));
     float head = 1.0 + 2.6 * (1.0 - smoothstep(0.0, 0.09, back));
     // 刚炸开时上百颗挤在一起，收着点，别糊成一团白
-    float crowd = mix(i == SHELLS - 1 ? 0.06 : 0.12, 1.0, smoothstep(0.0, 0.45, 1.0 - exp(-drag * s.age)));
+    float crowd = mix(last ? 0.06 : 0.12, 1.0, smoothstep(0.0, 0.45, 1.0 - exp(-drag * s.age)));
     // 金柳和喷花一路洒金粉，尾巴是一粒一粒的
     float grain = willow || mine ? 0.45 + 0.9 * hash(vec2(floor(then * 34.0), n)) : 1.0;
     light = color * burning * cooled * flicker * head * crowd * grain * (0.6 + 0.6 * own) * (shape ? 1.9 : 1.6);
-    width = mix(0.0024, 0.0013, back) * (i == SHELLS - 1 ? 1.15 : 1.0);
+    width = mix(0.0024, 0.0013, back) * (last ? 1.15 : 1.0);
   }
 
   // 细到不足一个像素的，按覆盖的比例调暗，不会一闪一闪

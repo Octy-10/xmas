@@ -3,7 +3,8 @@ vec3 houses(vec3 c, float x, float height, float size, float seed, vec3 haze, fl
   float cell = floor(x / size);
   float pick = hash(vec2(cell, seed));
   vec2 q = vec2(fract(x / size) - 0.5 - 0.12 * (hash(vec2(cell, seed + 2.0)) - 0.5), height / size);
-  if (pick < 0.2) return c;
+  // 空地，或者高过炊烟
+  if (pick < 0.2 || q.y > 5.0) return c;
   float church = step(0.88, pick);
   float wide = mix(0.2 + 0.12 * hash(vec2(cell, seed + 3.0)), 0.13, church);
   float wall = mix(0.24 + 0.16 * pick, 0.62, church);
@@ -57,7 +58,8 @@ vec3 villageScene(vec3 c, float x, float up, vec2 at, float reach) {
   vec2 wood = pines(x + 2.0, up - slope, 0.026, 3.0);
   c = mix(c, haze * 0.55 + snow * 0.05 * wood.y, wood.x * step(slope, up) * gLand);
   c = houses(c, x + 0.02, up - slope, 0.062, 5.0, haze, 0.42);
-  c = mix(c, mix(snow * 0.07, haze, 0.35) * (0.8 + 0.4 * fbm(vec2(x * 9.0, up * 40.0))), below(up, slope));
+  float hillside = below(up, slope);
+  if (hillside > 0.0) c = mix(c, mix(snow * 0.07, haze, 0.35) * (0.8 + 0.4 * fbm(vec2(x * 9.0, up * 40.0))), hillside);
   float bank = 0.012 + 0.01 * sin(x * 5.0 + 2.0);
   vec2 firs = pines(x + 7.3, up - bank + 0.14 * smoothstep(0.56, 0.4, noise1(x * 5.0 + 3.0)), 0.05, 9.0);
   c = mix(c, NIGHT_LOW + haze * 0.2 + snow * 0.11 * firs.y, firs.x * step(bank, up) * gLand);

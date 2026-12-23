@@ -1,4 +1,6 @@
 #include <shells>
+/** 已经炸开的有几朵，排在最前面 */
+uniform int uBurstShells;
 
 /** 开头这几秒写年份，写着的时候不放别的，免得盖住字 */
 const float SHOW = 7.0;
@@ -43,11 +45,10 @@ vec3 yearLights(vec2 p, float px) {
 /** 绽开那一下照亮楼群、江面和雪地；之后随着花一起暗下去 */
 vec3 flashes(float x) {
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < SHELLS; i++) {
-    Shell s;
-    if (!shell(i, s) || s.age <= 0.0) continue;
+  for (int i = 0; i < uBurstShells; i++) {
+    Shell s = SHELL[i];
     float d = (x - s.at.x) / 0.5;
-    sum += mix(s.hue, NEBULA, 0.35) * blaze(s) * exp(-d * d) * s.size * 2.4;
+    sum += mix(s.hue, NEBULA, 0.35) * s.blaze * exp(-d * d) * s.size * 2.4;
   }
   return sum;
 }
@@ -55,12 +56,11 @@ vec3 flashes(float x) {
 /** 花心的一团光和散在空中的薄烟 */
 vec3 halos(vec2 p) {
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < SHELLS; i++) {
-    Shell s;
-    if (!shell(i, s) || s.age <= 0.0) continue;
+  for (int i = 0; i < uBurstShells; i++) {
+    Shell s = SHELL[i];
     vec2 d = (p - s.at + vec2(0.0, 0.02 * s.age)) / s.size;
     float r = dot(d, d);
-    sum += s.hue * (0.55 * exp(-r * 9.0 - s.age * 7.0) + 0.05 * exp(-r * 1.3) * blaze(s));
+    sum += s.hue * (0.55 * exp(-r * 9.0 - s.age * 7.0) + 0.05 * exp(-r * 1.3) * s.blaze);
     sum += mix(s.hue, NEBULA, 0.6) * 0.012 * exp(-r * 0.9) * smoothstep(0.2, 1.2, s.age) * exp(-s.age * 0.55);
   }
   return sum;
@@ -69,11 +69,10 @@ vec3 halos(vec2 p) {
 /** 水里没有第二朵烟花，只有一道被波纹揉碎的光：跟着天上的那朵一起亮、一起灭 */
 vec3 gleams(float x, float depth, float wave, float glint) {
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < SHELLS; i++) {
-    Shell s;
-    if (!shell(i, s) || s.age <= 0.0) continue;
+  for (int i = 0; i < uBurstShells; i++) {
+    Shell s = SHELL[i];
     float d = (x - s.at.x + wave * 0.05 * (0.4 + depth * 6.0)) / (s.size * 0.42 + depth * 0.25);
-    sum += s.hue * blaze(s) * exp(-d * d) * s.size;
+    sum += s.hue * s.blaze * exp(-d * d) * s.size;
   }
   return sum * (0.12 + 1.5 * glint) * exp(-depth * 5.0);
 }
@@ -204,11 +203,14 @@ vec3 fireworkScene(vec3 c, vec2 p, float x, float up, vec2 at, float reach) {
   float slow = vnoise(at * vec2(0.5, 1.7) + vec2(uTime * 0.12, uTime * 0.5));
   float fast = vnoise(at * vec2(1.3, 5.5) - vec2(uTime * 0.2, uTime * 0.9));
   float wave = slow + 0.6 * fast - 0.8;
-  float glint = smoothstep(0.52, 0.82, 0.5 * slow + 0.5 * fast);
-  float seen = max(depth * mix(1.0, 0.8, far) + wave * 0.016, 0.0);
-  vec3 water = mix(NIGHT_LOW * 1.5, city(NIGHT_LOW, x + wave * 0.005, seen, px * 2.2, flash) * (0.35 + 0.5 * glint + 0.2 * slow), exp(-depth * 6.5));
-  water += gleams(still, depth, wave, glint) + flash * 0.012;
   float quay = smoothstep(105.0, 78.0, dot(at, at) + 9.0 * wave);
-  vec3 bank = snowfield(at, reach, mix(PLATINUM, NEBULA, 0.5) * 0.032 + flash * 0.035);
-  return mix(c, mix(water, bank, quay), gLand);
+  vec3 col = vec3(0.0);
+  if (quay < 1.0) {
+    float glint = smoothstep(0.52, 0.82, 0.5 * slow + 0.5 * fast);
+    float seen = max(depth * mix(1.0, 0.8, far) + wave * 0.016, 0.0);
+    vec3 water = mix(NIGHT_LOW * 1.5, city(NIGHT_LOW, x + wave * 0.005, seen, px * 2.2, flash) * (0.35 + 0.5 * glint + 0.2 * slow), exp(-depth * 6.5));
+    col += (water + gleams(still, depth, wave, glint) + flash * 0.012) * (1.0 - quay);
+  }
+  if (quay > 0.0) col += snowfield(at, reach, mix(PLATINUM, NEBULA, 0.5) * 0.032 + flash * 0.035) * quay;
+  return mix(c, col, gLand);
 }

@@ -1,7 +1,8 @@
 // 树下的布置：礼物、提灯、小火车、玩偶、树干与雪堆，各放在哪里
 import { FLOOR, onFloor, snowMound } from './layout.js';
 import { normalize } from './math.js';
-import { Mesh } from './mesh.js';
+import { Mesh, VERTEX } from './mesh.js';
+import { FURRY } from './themes.js';
 import { bear, candles, candyCane, carriage, lantern, nutcracker, pinecone } from './toys.js';
 
 const BEAR = { angle: 1.85, radius: 3.15, turn: -0.25 };
@@ -77,7 +78,7 @@ function giftTin(mesh, [radius, height], paper, ribbon) {
   mesh.bow([0, height + 0.025, 0], normalize([1, 0, -0.4]), radius * 0.4, ribbon);
 }
 
-/** 返回顶点数据，以及小火车、玩偶各从第几个顶点开始：火车自己绕圈，玩偶要多画几层绒毛 */
+/** 返回顶点与索引，以及小火车、玩偶、绒毛各从第几个索引开始：火车自己绕圈；绒毛是玩偶身上长毛的那些面，要多画几层 */
 export function createDecor() {
   const mesh = new Mesh();
   const centre = () => mesh.place([0, FLOOR, 0], 0);
@@ -106,13 +107,13 @@ export function createDecor() {
     mesh.lathe([0, 0, 0], [[outer, 0], [outer, 0.024], [inner, 0.024], [inner, 0]], 'champagne', undefined, 120);
   }
 
-  const train = mesh.vertices;
+  const train = mesh.indices.length;
   TRAIN.cars.forEach((cargo, i) => {
     stand(mesh, { angle: i * TRAIN.gap, radius: TRAIN.radius, turn: 0 });
     carriage(mesh, cargo);
   });
 
-  const toys = mesh.vertices;
+  const toys = mesh.indices.length;
   centre();
   const mound = Array.from({ length: 15 }, (_, i) => {
     const radius = 1.95 * (1 - i / 14) + 0.12;
@@ -123,7 +124,9 @@ export function createDecor() {
   bear(mesh);
   stand(mesh, NUTCRACKER);
   nutcracker(mesh);
-  return { data: new Float32Array(mesh.data), train, toys };
+  const fur = mesh.indices.length;
+  const furry = mesh.indices.slice(toys).filter((index) => FURRY.has(mesh.data[index * VERTEX + 6]));
+  return { data: new Float32Array(mesh.data), indices: new Uint32Array([...mesh.indices, ...furry]), train, toys, fur };
 }
 
 const fixed = (values) => values.map((value) => value.toFixed(3)).join(', ');

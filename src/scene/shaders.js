@@ -28,6 +28,8 @@ import upFrag from '../shaders/up.frag.glsl';
 import { propsGlsl } from './decor.js';
 import { FLOOR, GALAXY, HALF_FOV, SHORE, STAR, TREE } from './layout.js';
 import { KIND } from './particles.js';
+import { NOISE } from './noise.js';
+import { CYCLE, EMBER, RISE, SHELLS } from './shells.js';
 import { materialGlsl } from './themes.js';
 
 const float = (name, value) => `const float ${name} = ${value.toFixed(3)};`;
@@ -43,6 +45,11 @@ const constants = [
   float('FLOOR', FLOOR),
   float('SHORE', SHORE),
   `const float HALF_FOV = ${HALF_FOV.toFixed(5)};`,
+  `const int SHELLS = ${SHELLS};`,
+  `const int NOISE = ${NOISE};`,
+  float('CYCLE', CYCLE),
+  float('RISE', RISE),
+  float('EMBER', EMBER),
   `const vec3 TOP = vec3(${STAR.map((value) => value.toFixed(3)).join(', ')});`,
   'const float SPIKES = 5.8;',
   'const float PI = 3.14159265;',
@@ -69,6 +76,8 @@ const define = (source, line) => source.replace('\n', () => `\n#define ${line}\n
 
 /** 一种背景场景的天空：[顶点, 片元] */
 export const skySource = (place) => [fullscreenVert, resolve(define(skyFrag, `PLACE ${place}`))];
+/** 极光的光幕，先单独画进小图 */
+export const glowSource = [fullscreenVert, resolve(define(define(skyFrag, 'PLACE 1'), 'GLOW'))];
 
 export const SOURCES = {
   fireworks: [resolve(fireworksVert), fireworksFrag],
