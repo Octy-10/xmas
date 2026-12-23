@@ -22,11 +22,8 @@ export const approach = (value, target, rate, seconds) => value + (target - valu
 
 /** 散开：冲出去略微过头再收回来 */
 export const burstEase = (t) => 1 - (1 - t) ** 3 * (1 - 3.2 * t);
-/** 聚拢：慢慢收紧，落定前轻轻一弹 */
-export const gatherEase = (t) => {
-  const left = 1 - t;
-  return 1 - (left * left * left * (left * (left * 6 - 15) + 10) - 0.35 * left * t ** 3);
-};
+/** 聚拢：倒着走，从 1 到 0。一开始就收得快，越近越慢，轻轻落定 */
+export const gatherEase = (t) => t ** 3 * (2.6 - 1.6 * t);
 
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const subtract = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

@@ -26,7 +26,7 @@ import threadsFrag from '../shaders/threads.frag.glsl';
 import threadsVert from '../shaders/threads.vert.glsl';
 import upFrag from '../shaders/up.frag.glsl';
 import { propsGlsl } from './decor.js';
-import { FLOOR, GALAXY, HALF_FOV, SHORE, STAR, TREE } from './layout.js';
+import { FLOOR, GALAXY, HALF_FOV, SHORE, STAGGER, STAR, TREE } from './layout.js';
 import { KIND } from './particles.js';
 import { NOISE } from './noise.js';
 import { CYCLE, EMBER, RISE, SHELLS } from './shells.js';
@@ -44,6 +44,7 @@ const constants = [
   float('REACH', GALAXY.far),
   float('FLOOR', FLOOR),
   float('SHORE', SHORE),
+  float('STAGGER', STAGGER),
   `const float HALF_FOV = ${HALF_FOV.toFixed(5)};`,
   `const int SHELLS = ${SHELLS};`,
   `const int NOISE = ${NOISE};`,

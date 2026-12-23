@@ -26,6 +26,9 @@ export const snowMound = (radius) => 0.5 * Math.exp(-((radius / 0.78) ** 2));
 /** 地面上离树心 radius 的一点 */
 export const onFloor = (angle, radius, height = 0) => [Math.cos(angle) * radius, FLOOR + height, Math.sin(angle) * radius];
 
+/** 散开与聚拢时，光点与照片先后出发，最晚的晚这么多（占全程的比例）；太大会觉得点了没反应 */
+export const STAGGER = 0.12;
+
 /** 镜头竖直视角的一半，以及它的正切 */
 export const FOV = (40 * Math.PI) / 180;
 export const HALF_FOV = Math.tan(FOV / 2);

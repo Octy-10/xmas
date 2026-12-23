@@ -183,13 +183,13 @@ void main() {
   } else {
     vec3 tree = spinY(aTree, uYaw);
     vec3 far = galaxy(aGalaxy);
-    // 每个光点按自己的延迟出发，走同一条变速曲线（与 math.ts 的 blastOut、gatherIn 一致）：
-    // 炸开时起手极快、冲过头再收回；聚拢时先微微一胀，再猛地收拢、轻轻落定
-    float q = clamp((uMorph - aData.y * 0.3) / 0.7, 0.0, 1.0);
+    // 每个光点按自己的延迟出发，走同一条变速曲线（与 math.js 的 blastOut、gatherIn 一致）：
+    // 炸开时起手极快、冲过头再收回；聚拢时一开始就收得快，轻轻落定
+    float q = clamp((uMorph - aData.y * STAGGER) / (1.0 - STAGGER), 0.0, 1.0);
     float s = 1.0 - q;
     float travel = uBlast > 0.5
       ? 1.0 - s * s * s * (1.0 - 3.2 * q)
-      : 1.0 - (s * s * s * (s * (s * 6.0 - 15.0) + 10.0) - 0.35 * s * q * q * q);
+      : q * q * q * (2.6 - 1.6 * q);
     float p = clamp(travel, 0.0, 1.0);
     // 从树上径直飞向落点，不绕圈
     position = mix(tree, far, travel);

@@ -1,5 +1,5 @@
 // 舞台：树与星河之间的变形、镜头、照片挂在哪里。只算数，不碰画布；每帧 step() 推进，frame() 给出渲染器要的全部数值
-import { CARD_STRIDE, FLOOR, FOV, GALAXY, HALF_FOV, MAX_CARDS, SHORE, STAR, THREAD_STRIDE, TREE, treeRadius } from './layout.js';
+import { CARD_STRIDE, FLOOR, FOV, GALAXY, HALF_FOV, MAX_CARDS, SHORE, STAGGER, STAR, THREAD_STRIDE, TREE, treeRadius } from './layout.js';
 import {
   GOLDEN_ANGLE,
   TAU,
@@ -30,7 +30,7 @@ const VIEW = { height: 8.4, width: 5.2 };
 const LOOK_AT = -1;
 const PHOTO = { width: 0.82, height: 1.025 };
 /** 散开与聚拢各要几秒 */
-const MORPH_SECONDS = { galaxy: 1.7, tree: 2.6 };
+const MORPH_SECONDS = { galaxy: 1.25, tree: 1.4, opening: 2.6 };
 const SPIN = 0.105;
 const IGNITE_SECONDS = 2;
 const ARRIVE_SECONDS = 5.2;
@@ -263,7 +263,9 @@ export class Stage {
     this.#arrival = Math.min(1, this.#arrival + seconds / ARRIVE_SECONDS);
 
     const left = (this.mode === 'galaxy' ? 1 : 0) - this.#morph;
-    this.#morph += Math.sign(left) * Math.min(Math.abs(left), seconds / (this.#still ? 0.8 : MORPH_SECONDS[this.mode]));
+    // 片头第一次聚拢慢一些，与标题的节奏对上
+    const opening = this.mode === 'tree' && this.#ignite === 0;
+    this.#morph += Math.sign(left) * Math.min(Math.abs(left), seconds / (this.#still ? 0.8 : MORPH_SECONDS[opening ? 'opening' : this.mode]));
     if (!this.#grabbed) {
       const idle = this.#still ? 0 : SPIN * (1 + 0.7 * this.#morph);
       this.#spin = towards(this.#spin, this.#steering ?? idle, this.#steering === null ? 1.2 : 4);
@@ -409,7 +411,7 @@ export class Stage {
     const held = this.#inHand(forward, aspect);
     this.#poses = this.#cards.map((card, i) => {
       // 一张接一张地动身
-      const travelled = clamp01(this.#ease(clamp01((this.#morph - (i / count) * 0.25) / 0.75)));
+      const travelled = clamp01(this.#ease(clamp01((this.#morph - (i / count) * STAGGER) / (1 - STAGGER))));
       const popped = pop(clamp01((this.#clock - card.born) / 0.9));
       const hung = this.#onTree(i, count);
       const placed = between(between(hung, this.#inGalaxy(i, count), travelled), held, smooth(card.focus));
